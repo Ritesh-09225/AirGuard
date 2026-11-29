@@ -14,7 +14,8 @@ import { db } from '@/lib/db';
 import {
   airContextFromPayload,
   buildCoachSystemPrompt,
-  getZai,
+  generateAiCompletion,
+  type AiChatMessage,
 } from '@/lib/ai';
 import { getAirData } from '@/lib/open-meteo';
 import { clientKey, RateLimiter } from '@/lib/rate-limit';
@@ -151,10 +152,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       data: { sessionId: input.sessionId, role: 'user', content: input.message },
     });
 
-    const [payload, zai] = await Promise.all([
-      getAirData(input.location.lat, input.location.lon),
-      getZai(),
-    ]);
+    const payload = await getAirData(input.location.lat, input.location.lon);
 
     const ctx = airContextFromPayload(payload, placeLabel(input.location));
     const systemPrompt = buildCoachSystemPrompt(ctx, input.profile);
@@ -167,23 +165,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     // Restore chronological order (newest last) for the model context.
     history.reverse();
 
-    const messages: ChatTurn[] = [
-      // SDK convention: the system prompt is the first 'assistant' turn.
-      { role: 'assistant', content: systemPrompt },
+    const messages: AiChatMessage[] = [
+      { role: 'system', content: systemPrompt },
       ...history
         .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .map((m) => ({ role: m.role as ChatTurn['role'], content: m.content })),
+        .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
     ];
 
-    const completion = await withTimeout(
-      zai.chat.completions.create({ messages }),
-      AI_TIMEOUT_MS,
-    );
-
-    const reply = completion.choices[0]?.message?.content?.trim();
-    if (!reply) {
-      throw new Error('EMPTY_AI_RESPONSE');
-    }
+    const reply = await generateAiCompletion(messages, { timeoutMs: AI_TIMEOUT_MS });
 
     const saved = await db.chatMessage.create({
       data: { sessionId: input.sessionId, role: 'assistant', content: reply },
@@ -209,6 +198,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json(
         { error: 'The coach took too long to think. Please try again.' },
         { status: 504 },
+      );
+    }
+    if (message.includes('MISSING_AI_KEY')) {
+      return NextResponse.json(
+        {
+          error:
+            'AI Coach requires an API key. Please configure GEMINI_API_KEY (recommended, free from Google AI Studio) or OPENAI_API_KEY in your environment variables.',
+        },
+        { status: 503 },
       );
     }
     return NextResponse.json(

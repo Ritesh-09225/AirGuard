@@ -1,12 +1,15 @@
 /**
- * AI layer: singleton SDK instance and prompt builders.
+ * AI layer: multi-provider completion client and prompt builders.
  *
- * The SDK runs server-side only. System prompts embed only the validated,
- * non-identifying context (location name, AQI numbers, household profile
- * flags) — never session ids or free-form user text from other users.
+ * Supports Google Gemini (via official OpenAI-compatible endpoint), OpenAI,
+ * Groq, or any OpenAI-compatible provider.
+ * Priority order:
+ * 1. GEMINI_API_KEY / GOOGLE_API_KEY (model: gemini-2.5-flash)
+ * 2. OPENAI_API_KEY (model: gpt-4o-mini)
+ * 3. GROQ_API_KEY (model: llama-3.3-70b-versatile)
+ * 4. Custom AI_API_KEY + AI_BASE_URL (model: AI_MODEL)
  */
 
-import ZAI from 'z-ai-web-dev-sdk';
 import {
   AirConcentrations,
   bestWindow,
@@ -20,14 +23,6 @@ import {
 import { describeTrend } from '@/lib/planner';
 import { profileFactsForPrompt } from '@/lib/profile-schema';
 import type { AirDataPayload } from '@/lib/open-meteo';
-
-let zaiPromise: Promise<ZAI> | null = null;
-
-/** Lazily creates and memoises the SDK client (backend only). */
-export function getZai(): Promise<ZAI> {
-  zaiPromise ??= ZAI.create();
-  return zaiPromise;
-}
 
 export interface AirContext {
   place: string;
@@ -201,5 +196,112 @@ export function extractJsonObject(text: string): Record<string, unknown> | null 
     return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
   } catch {
     return null;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Multi-provider completion client (Gemini, OpenAI, Groq, custom)
+ * ------------------------------------------------------------------ */
+
+export interface AiChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiProviderConfig {
+  provider: 'gemini' | 'openai' | 'groq' | 'custom';
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}
+
+export function getAiConfig(): AiProviderConfig | null {
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (geminiKey) {
+    return {
+      provider: 'gemini',
+      apiKey: geminiKey,
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: process.env.AI_MODEL || 'gemini-2.5-flash',
+    };
+  }
+
+  const openaiKey = process.env.OPENAI_API_KEY;
+  if (openaiKey) {
+    return {
+      provider: 'openai',
+      apiKey: openaiKey,
+      baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+      model: process.env.AI_MODEL || 'gpt-4o-mini',
+    };
+  }
+
+  const groqKey = process.env.GROQ_API_KEY;
+  if (groqKey) {
+    return {
+      provider: 'groq',
+      apiKey: groqKey,
+      baseUrl: 'https://api.groq.com/openai/v1',
+      model: process.env.AI_MODEL || 'llama-3.3-70b-versatile',
+    };
+  }
+
+  const customKey = process.env.AI_API_KEY;
+  const customBase = process.env.AI_BASE_URL;
+  if (customKey && customBase) {
+    return {
+      provider: 'custom',
+      apiKey: customKey,
+      baseUrl: customBase.replace(/\/+$/, ''),
+      model: process.env.AI_MODEL || 'default',
+    };
+  }
+
+  return null;
+}
+
+export async function generateAiCompletion(
+  messages: AiChatMessage[],
+  options?: { timeoutMs?: number; temperature?: number },
+): Promise<string> {
+  const config = getAiConfig();
+  if (!config) {
+    throw new Error(
+      'MISSING_AI_KEY: No AI provider configured. Please set GEMINI_API_KEY or OPENAI_API_KEY in your environment variables.',
+    );
+  }
+
+  const timeoutMs = options?.timeoutMs ?? 45_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('AI_TIMEOUT')), timeoutMs);
+
+  try {
+    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: options?.temperature ?? 0.7,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      throw new Error(`AI_PROVIDER_ERROR: ${response.status} ${response.statusText} - ${errorText.slice(0, 300)}`);
+    }
+
+    const data = await response.json();
+    const reply = data.choices?.[0]?.message?.content?.trim();
+    if (!reply) {
+      throw new Error('EMPTY_AI_RESPONSE');
+    }
+    return reply;
+  } finally {
+    clearTimeout(timer);
   }
 }

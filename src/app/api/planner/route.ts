@@ -14,7 +14,7 @@ import {
   airContextFromPayload,
   buildPlannerSystemPrompt,
   extractJsonObject,
-  getZai,
+  generateAiCompletion,
 } from '@/lib/ai';
 import { getAirData } from '@/lib/open-meteo';
 import { clientKey, RateLimiter } from '@/lib/rate-limit';
@@ -95,17 +95,13 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     let plan = fallback;
     try {
-      const zai = await getZai();
-      const completion = await withTimeout(
-        zai.chat.completions.create({
-          messages: [
-            { role: 'assistant', content: buildPlannerSystemPrompt(ctx, input.profile) },
-            { role: 'user', content: `Generate the plan for ${ctx.place} now.` },
-          ],
-        }),
-        AI_TIMEOUT_MS,
+      const raw = await generateAiCompletion(
+        [
+          { role: 'system', content: buildPlannerSystemPrompt(ctx, input.profile) },
+          { role: 'user', content: `Generate the plan for ${ctx.place} now.` },
+        ],
+        { timeoutMs: AI_TIMEOUT_MS, temperature: 0.3 },
       );
-      const raw = completion.choices[0]?.message?.content ?? '';
       const json = extractJsonObject(raw);
       const validated = json ? safeParse(aiPlanSchema, json) : null;
       if (validated) {

@@ -43,7 +43,7 @@ src/
     impact.ts                 # action catalog + impact/equivalence math (pure)
     planner.ts                # deterministic plan builder + trend detection (pure)
     open-meteo.ts             # upstream client: IPv4 https transport, retry, TTL cache, fallback
-    ai.ts                     # ZAI SDK singleton, grounded prompt builders, JSON extraction
+    ai.ts                     # Multi-provider client (Gemini/OpenAI), grounded prompts, JSON extraction
     validators.ts             # zod schemas for every API boundary
     rate-limit.ts / cache.ts  # fixed-window limiter, TTL cache (pure, tested)
     profile-schema.ts         # profile option lists + prompt facts
@@ -56,8 +56,7 @@ src/__tests__/                # vitest: 56 unit + component tests
 ```
 
 **Stack:** Next.js 16 (App Router, Turbopack), TypeScript strict, Tailwind CSS 4,
-shadcn/ui, TanStack Query, Prisma + SQLite, zod, z-ai-web-dev-sdk (server-side
-only), Vitest + Testing Library.
+shadcn/ui, TanStack Query, Prisma + SQLite, zod, Google Gemini / OpenAI, Vitest + Testing Library.
 
 ## Judging criteria mapping
 
@@ -161,8 +160,10 @@ AirGuard includes a pre-configured [`railway.toml`](railway.toml) for zero-confi
        DATABASE_URL=file:/data/airguard.db
        ```
 4. **Environment Variables**:
-   - `DATABASE_URL`: (Optional, defaults to `file:./db/custom.db` or your Railway Volume path).
-   - `PORT`: (Injected automatically by Railway).
+   - `GEMINI_API_KEY`: *(Recommended)* Free API key from [Google AI Studio](https://aistudio.google.com/apikey) to power the AI Coach.
+   - `OPENAI_API_KEY`: *(Alternative)* If you prefer OpenAI (`gpt-4o-mini`).
+   - `DATABASE_URL`: *(Optional)* Defaults to `file:./db/custom.db`, or `file:/data/airguard.db` with a volume.
+   - `PORT`: Injected automatically by Railway.
 
 
 ## Honest limitations
