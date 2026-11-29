@@ -142,6 +142,29 @@ bun run test       # Vitest suite (56 tests)
 
 Health probe: `GET /api/health` → `{"status":"ok","database":"up"}`.
 
+## Deploying to Railway
+
+AirGuard includes a pre-configured [`railway.toml`](railway.toml) for zero-config deployments.
+
+1. **New Project**: Go to [Railway](https://railway.app), select **New Project** → **Deploy from GitHub repo**, and select `AirGuard`.
+2. **Automatic Build & Start**:
+   - Nixpacks automatically installs dependencies and runs `prisma generate && next build`.
+   - On startup, the container automatically applies SQLite migrations via `db:push` and launches the standalone Next.js server.
+   - Railway monitors health via `/api/health`.
+3. **Persistent SQLite Data (Recommended)**:
+   - By default, Railway container storage is ephemeral (resets on redeploy).
+   - To keep user commitments and chat history permanently across deploys:
+     - In the Railway service settings, click **Add Volume**.
+     - Set the mount path to `/data`.
+     - In **Variables**, add:
+       ```env
+       DATABASE_URL=file:/data/airguard.db
+       ```
+4. **Environment Variables**:
+   - `DATABASE_URL`: (Optional, defaults to `file:./db/custom.db` or your Railway Volume path).
+   - `PORT`: (Injected automatically by Railway).
+
+
 ## Honest limitations
 
 - AQI sub-indices are computed from concentrations using EPA breakpoint tables
