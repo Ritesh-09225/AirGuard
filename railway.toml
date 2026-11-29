@@ -1,7 +1,7 @@
 # Railway configuration for AirGuard AI
 
 [build]
-builder = "NIXPACKS"
+builder = "RAILPACK"
 
 [deploy]
 startCommand = "sh -c 'export DATABASE_URL=\"${DATABASE_URL:-file:./db/custom.db}\" && (bun run db:push || npx prisma db push --accept-data-loss) && (node .next/standalone/server.js || bun .next/standalone/server.js)'"
